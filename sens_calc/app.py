@@ -8,7 +8,7 @@ import sys
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import __app_full_name__, __app_id__, __app_name__, __version__
-from .dialogs import CustomGameDialog, UpdateDialog
+from .dialogs import UpdateDialog
 from .games import BUILTIN_GAMES, get_all_games, get_game_map
 from .icons import make_icon
 from .models import ConversionRequest, ConversionResult, FovType, GameProfile
@@ -36,8 +36,6 @@ class RSCWindow(QtWidgets.QMainWindow):
         icon_svg = resource_path("assets/rsc.svg")
         if icon_svg.exists():
             self.setWindowIcon(QtGui.QIcon(str(icon_svg)))
-
-        self.custom_games: list[GameProfile] = self.storage.load_custom_games()
 
         # Dark Gold is default; toggle switches between Dark Gold and Ivory Gold (no System mode)
         self._theme_modes = [
@@ -148,12 +146,6 @@ class RSCWindow(QtWidgets.QMainWindow):
         self.update_btn.clicked.connect(self._open_update_dialog)
         sl.addWidget(self.update_btn)
 
-        # Quick Actions in Sidebar Footer
-        self.add_custom_btn = QtWidgets.QPushButton(" Add Custom Game")
-        self.add_custom_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        self.add_custom_btn.clicked.connect(lambda: self._open_custom_game_dialog(None))
-        sl.addWidget(self.add_custom_btn)
-
         footer_row = QtWidgets.QHBoxLayout()
         footer_row.setSpacing(6)
         self.theme_btn = QtWidgets.QPushButton(" Dark Mode")
@@ -245,7 +237,6 @@ class RSCWindow(QtWidgets.QMainWindow):
 
     def _refresh_sidebar_icons(self) -> None:
         t = self._theme
-        self.add_custom_btn.setIcon(make_icon("plus", t.fg, 15))
         if self._available_release is not None:
             self.update_btn.setIcon(make_icon("download", t.accent_fg, 15))
         else:
@@ -301,10 +292,10 @@ class RSCWindow(QtWidgets.QMainWindow):
         self.show_toast(toast_msg)
 
     def get_all_games(self) -> list[GameProfile]:
-        return get_all_games(self.custom_games)
+        return get_all_games()
 
     def get_game_by_id(self, game_id: str) -> GameProfile:
-        mapping = get_game_map(self.custom_games)
+        mapping = get_game_map()
         return mapping.get(game_id, BUILTIN_GAMES[0])
 
     # --- View Synchronization ---
@@ -337,27 +328,6 @@ class RSCWindow(QtWidgets.QMainWindow):
         self.convert_view.target_panel.set_game(game, reset_values=True, emit=True)
         self._switch_tab(0)
         self.show_toast(f"Target set to {game.name}")
-
-    # --- Custom Games ---
-    def _open_custom_game_dialog(self, existing: GameProfile | None) -> None:
-        dlg = CustomGameDialog(existing, parent=self)
-        if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted and dlg.result_game:
-            game = dlg.result_game
-            replaced = False
-            for i, g in enumerate(self.custom_games):
-                if g.id == game.id:
-                    self.custom_games[i] = game
-                    replaced = True
-                    break
-            if not replaced:
-                self.custom_games.append(game)
-            self.storage.save_custom_games(self.custom_games)
-            if self.convert_view.source_panel.game.id == game.id:
-                self.convert_view.source_panel.set_game(game, reset_values=False, emit=True)
-            if self.convert_view.target_panel.game.id == game.id:
-                self.convert_view.target_panel.set_game(game, reset_values=False, emit=True)
-            self.matrix_view.refresh()
-            self.show_toast(f"{'Updated' if replaced else 'Added'} custom game '{game.name}'")
 
     # --- Save State on Exit ---
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

@@ -173,7 +173,7 @@ class GamePickerDialog(QtWidgets.QDialog):
         self.count_lbl.setText(f"Showing {len(self._visible_games)} of {len(self._games)} games")
         if not self._visible_games:
             empty = QtWidgets.QListWidgetItem(
-                "No matching games — try another search or click '+ Add Custom Game' in the sidebar."
+                "No matching games — try another search term or select 'All' categories."
             )
             empty.setFlags(QtCore.Qt.ItemFlag.NoItemFlags)
             self.list_widget.addItem(empty)

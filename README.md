@@ -8,7 +8,7 @@ A cross-platform desktop FPS sensitivity & FOV calculator for **Linux** and **Wi
 - **DPI & FOV Options**: Linked or independent DPI with quick chips (`400`–`3200`), Aspect Ratio presets + Custom `W × H`, one-click **Match Target FOV**, `m_yaw` / R6 `MultiplierUnit`, and 4 conversion methods (`360° Distance`, `Focal Length / 0% MD`, `MDH %`, `MDV %`).
 - **All Games Matrix (`All Games`)**: Convert your setup—or a direct target `cm/360°` + DPI—across every game at once.
 - **ADS & FOV (`ADS & FOV`)**: Live dual-FOV cone diagram, cross-format FOV converter, optic presets, quick zoom chips, and relative ADS multipliers.
-- **Custom Games & Updates**: Add custom games directly from the sidebar (including a *"Derive Yaw from measured cm/360°"* helper) and check/install new releases via the **Check Updates / Update Available** button.
+- **Built-In Auto-Updater**: Automatically checks GitHub Releases (`Rutialty/RSC`) and offers a one-click **Update Available** download & install dialog.
   - Linux config: `~/.config/rsc/`
   - Windows config: `%APPDATA%\RSC\`
 

@@ -19,7 +19,6 @@ GAME_CATEGORIES: list[str] = [
     "Action / Co-op",
     "Survival / Sandbox",
     "Aim Trainer",
-    "Custom",
 ]
 
 
