@@ -15,7 +15,7 @@ from .models import ConversionRequest, ConversionResult, FovType, GameProfile
 from .resources import resource_path
 from .storage import StorageManager
 from .theme import ThemePalette, apply_theme
-from .updater import ReleaseInfo, UpdateCheckWorker, resolve_update_repo
+from .updater import ReleaseInfo, UpdateCheckWorker
 from .views.ads_fov_view import AdsFovView
 from .views.convert_view import ConvertView
 from .views.matrix_view import AllGamesView
@@ -46,7 +46,6 @@ class RSCWindow(QtWidgets.QMainWindow):
         saved_theme = state.get("theme", "dark")
         self._theme_idx = 1 if saved_theme == "light" else 0
         self._theme: ThemePalette = apply_theme(self._app, self._theme_modes[self._theme_idx][0])
-        self._update_repo: str = resolve_update_repo(state.get("update_repo"))
         self._available_release: ReleaseInfo | None = None
         self._bg_update_worker: UpdateCheckWorker | None = None
 
@@ -251,9 +250,7 @@ class RSCWindow(QtWidgets.QMainWindow):
 
     # --- Auto-Updater ---
     def _check_updates_silently(self) -> None:
-        if not self._update_repo or "/" not in self._update_repo:
-            return
-        self._bg_update_worker = UpdateCheckWorker(self._update_repo, self)
+        self._bg_update_worker = UpdateCheckWorker(self)
         self._bg_update_worker.update_found.connect(self._on_update_available)
         self._bg_update_worker.start()
 
@@ -261,20 +258,17 @@ class RSCWindow(QtWidgets.QMainWindow):
         self._available_release = info
         self.update_btn.setText(f" Update v{info.version}")
         self.update_btn.setProperty("updateReady", True)
-        self.update_btn.setToolTip(f"RSC v{info.version} is available — click to download & install")
+        self.update_btn.setToolTip(
+            f"RSC v{info.version} for {info.platform_info.os_label} is ready — click to download"
+        )
         self.update_btn.style().unpolish(self.update_btn)
         self.update_btn.style().polish(self.update_btn)
         self._refresh_sidebar_icons()
         self.show_toast(f"Update available: RSC v{info.version}")
 
-    def _on_update_repo_changed(self, repo: str) -> None:
-        self._update_repo = repo
-
     def _open_update_dialog(self) -> None:
         dlg = UpdateDialog(
-            current_repo=self._update_repo,
             latest_release=self._available_release,
-            on_repo_changed=self._on_update_repo_changed,
             on_update_found=self._on_update_available,
             on_restart_required=self.close,
             parent=self,
@@ -333,7 +327,6 @@ class RSCWindow(QtWidgets.QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         state = self.convert_view.export_state()
         state["theme"] = self._theme_modes[self._theme_idx][0]
-        state["update_repo"] = self._update_repo
         self.storage.save_state(state)
         super().closeEvent(event)
 

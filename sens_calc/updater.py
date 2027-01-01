@@ -1,9 +1,10 @@
-"""Background GitHub Releases update checker & Windows/Linux self-updater for RSC."""
+"""Background GitHub Releases update checker & OS-aware self-updater for RSC."""
 
 from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -16,24 +17,64 @@ from typing import Optional
 
 from PySide6 import QtCore
 
-from . import __app_name__, __default_update_repo__, __version__
+from . import __app_name__, __update_repo__, __version__
+
+
+@dataclass(frozen=True)
+class PlatformInfo:
+    """Detected host operating system and expected release asset."""
+
+    os_key: str           # "windows", "linux", "macos", or "unknown"
+    os_label: str         # Human-readable label, e.g. "Windows (x64)"
+    expected_asset: Optional[str]
 
 
 @dataclass(frozen=True)
 class ReleaseInfo:
-    """Metadata describing the latest published GitHub release."""
+    """Metadata describing the latest published RSC release for this OS."""
 
     version: str
     tag_name: str
     release_url: str
     notes: str
+    platform_info: PlatformInfo
     download_url: Optional[str] = None
     asset_name: Optional[str] = None
     asset_size: int = 0
 
 
+def detect_platform() -> PlatformInfo:
+    """Detect the current OS and architecture so RSC downloads the right binary."""
+    machine = (platform.machine() or "").lower()
+    arch = "x64" if machine in ("amd64", "x86_64") else (machine or "64-bit")
+
+    if sys.platform == "win32":
+        return PlatformInfo(
+            os_key="windows",
+            os_label=f"Windows ({arch})",
+            expected_asset="RSC.exe",
+        )
+    if sys.platform.startswith("linux"):
+        return PlatformInfo(
+            os_key="linux",
+            os_label=f"Linux ({arch})",
+            expected_asset="rsc",
+        )
+    if sys.platform == "darwin":
+        return PlatformInfo(
+            os_key="macos",
+            os_label=f"macOS ({arch})",
+            expected_asset=None,
+        )
+    return PlatformInfo(
+        os_key="unknown",
+        os_label=f"{sys.platform} ({arch})",
+        expected_asset=None,
+    )
+
+
 def parse_version(raw: str) -> tuple[int, ...]:
-    """Parse a version tag like 'v1.2.3' or '1.2.3-beta' into an integer tuple."""
+    """Parse a version tag like 'v1.2.2' into an integer tuple."""
     cleaned = raw.strip().lstrip("vV")
     nums = [int(n) for n in re.findall(r"\d+", cleaned.split("-")[0])]
     return tuple(nums) if nums else (0,)
@@ -49,19 +90,12 @@ def is_newer_version(latest: str, current: str = __version__) -> bool:
     return a_pad > b_pad
 
 
-def resolve_update_repo(saved_repo: str | None = None) -> str:
-    """Resolve GitHub 'owner/repo' from env override, saved settings, or default."""
-    env_repo = os.environ.get("RSC_UPDATE_REPO", "").strip()
-    if env_repo:
-        return env_repo
-    if saved_repo and saved_repo.strip():
-        return saved_repo.strip()
-    return __default_update_repo__
+def pick_platform_asset(
+    assets: list[dict], os_key: Optional[str] = None
+) -> tuple[Optional[str], Optional[str], int]:
+    """Select the exact binary matching the user's operating system."""
+    target_os = os_key if os_key is not None else detect_platform().os_key
 
-
-def _pick_platform_asset(assets: list[dict]) -> tuple[Optional[str], Optional[str], int]:
-    """Select the matching Windows .exe or Linux binary asset from a GitHub release."""
-    is_win = sys.platform == "win32"
     for asset in assets:
         name = str(asset.get("name", ""))
         low = name.lower()
@@ -69,20 +103,25 @@ def _pick_platform_asset(assets: list[dict]) -> tuple[Optional[str], Optional[st
         size = int(asset.get("size", 0) or 0)
         if not url:
             continue
-        if is_win and low.endswith(".exe"):
+
+        if target_os == "windows" and low.endswith(".exe"):
             return str(url), name, size
-        if not is_win and low in ("rsc", "rsc-linux", "rsc-linux-x64"):
+        if target_os == "linux" and not low.endswith(".exe") and low in (
+            "rsc",
+            "rsc-linux",
+            "rsc-linux-x64",
+        ):
             return str(url), name, size
+        if target_os == "macos" and (low.endswith(".dmg") or "macos" in low):
+            return str(url), name, size
+
     return None, None, 0
 
 
-def fetch_latest_release(repo: str, timeout: float = 6.0) -> ReleaseInfo:
-    """Query the GitHub Releases API for the latest release of `owner/repo`."""
-    repo = repo.strip().strip("/")
-    if "/" not in repo:
-        raise ValueError("Repository must be in 'owner/repo' format (e.g. Rutialty/RSC).")
-
-    api_url = f"https://api.github.com/repos/{repo}/releases/latest"
+def fetch_latest_release(timeout: float = 6.0) -> ReleaseInfo:
+    """Query the official Rutialty/RSC GitHub Releases API for the latest release."""
+    plat = detect_platform()
+    api_url = f"https://api.github.com/repos/{__update_repo__}/releases/latest"
     req = urllib.request.Request(
         api_url,
         headers={
@@ -95,16 +134,22 @@ def fetch_latest_release(repo: str, timeout: float = 6.0) -> ReleaseInfo:
 
     tag = str(data.get("tag_name") or data.get("name") or "").strip()
     version = tag.lstrip("vV") or "0.0.0"
-    release_url = str(data.get("html_url") or f"https://github.com/{repo}/releases/latest")
+    release_url = str(
+        data.get("html_url") or f"https://github.com/{__update_repo__}/releases/latest"
+    )
     notes = str(data.get("body") or "").strip() or "No release notes provided."
     assets = data.get("assets") or []
-    dl_url, asset_name, asset_size = _pick_platform_asset(assets if isinstance(assets, list) else [])
+    dl_url, asset_name, asset_size = pick_platform_asset(
+        assets if isinstance(assets, list) else [],
+        os_key=plat.os_key,
+    )
 
     return ReleaseInfo(
         version=version,
         tag_name=tag or f"v{version}",
         release_url=release_url,
         notes=notes,
+        platform_info=plat,
         download_url=dl_url,
         asset_name=asset_name,
         asset_size=asset_size,
@@ -117,10 +162,7 @@ def can_self_replace() -> bool:
 
 
 def apply_downloaded_update(downloaded_file: Path) -> bool:
-    """Replace the running frozen executable with `downloaded_file` and relaunch.
-
-    Returns True if the handoff succeeded (caller should exit immediately).
-    """
+    """Replace the running frozen executable with `downloaded_file` and relaunch."""
     if not can_self_replace():
         return False
 
@@ -148,7 +190,6 @@ def apply_downloaded_update(downloaded_file: Path) -> bool:
         )
         return True
 
-    # Linux / macOS frozen binary atomic replace + relaunch
     os.chmod(downloaded_file, 0o755)
     os.replace(downloaded_file, current_exe)
     subprocess.Popen([str(current_exe)], start_new_session=True)
@@ -156,26 +197,23 @@ def apply_downloaded_update(downloaded_file: Path) -> bool:
 
 
 class UpdateCheckWorker(QtCore.QThread):
-    """Non-blocking thread that checks GitHub Releases for a newer version."""
+    """Non-blocking thread that checks for a newer RSC release."""
 
     update_found = QtCore.Signal(object)   # ReleaseInfo
     up_to_date = QtCore.Signal(object)     # ReleaseInfo
     check_failed = QtCore.Signal(str)      # error message
 
-    def __init__(self, repo: str, parent: QtCore.QObject | None = None) -> None:
+    def __init__(self, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
-        self._repo = repo
 
     def run(self) -> None:
         try:
-            info = fetch_latest_release(self._repo)
+            info = fetch_latest_release()
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                self.check_failed.emit(
-                    f"No published GitHub release found yet for '{self._repo}'."
-                )
+                self.check_failed.emit("No published update was found yet.")
             else:
-                self.check_failed.emit(f"GitHub API returned HTTP {exc.code}.")
+                self.check_failed.emit(f"Could not reach update server (HTTP {exc.code}).")
             return
         except Exception as exc:
             self.check_failed.emit(f"Could not check for updates: {exc}")
@@ -188,7 +226,7 @@ class UpdateCheckWorker(QtCore.QThread):
 
 
 class UpdateDownloadWorker(QtCore.QThread):
-    """Streams a release asset to disk with live progress percentage."""
+    """Streams the OS-matched release binary to disk with live progress."""
 
     progress = QtCore.Signal(int)          # 0..100
     completed = QtCore.Signal(str)         # local file path

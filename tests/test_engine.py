@@ -352,10 +352,36 @@ class TestUpdater(unittest.TestCase):
                 return_value=FakeResp(json.dumps(payload).encode("utf-8")),
             ),
         ):
-            info = updater.fetch_latest_release("Rutialty/RSC")
+            info = updater.fetch_latest_release()
             self.assertEqual(info.version, "1.3.0")
+            self.assertEqual(info.platform_info.os_key, "windows")
             self.assertEqual(info.asset_name, "RSC.exe")
             self.assertEqual(info.download_url, "https://example.com/RSC.exe")
+
+        with (
+            mock.patch.object(updater.sys, "platform", "linux"),
+            mock.patch.object(
+                updater.urllib.request,
+                "urlopen",
+                return_value=FakeResp(json.dumps(payload).encode("utf-8")),
+            ),
+        ):
+            info_lin = updater.fetch_latest_release()
+            self.assertEqual(info_lin.platform_info.os_key, "linux")
+            self.assertEqual(info_lin.asset_name, "rsc")
+            self.assertEqual(info_lin.download_url, "https://example.com/rsc")
+
+        with (
+            mock.patch.object(updater.sys, "platform", "darwin"),
+            mock.patch.object(
+                updater.urllib.request,
+                "urlopen",
+                return_value=FakeResp(json.dumps(payload).encode("utf-8")),
+            ),
+        ):
+            info_mac = updater.fetch_latest_release()
+            self.assertEqual(info_mac.platform_info.os_key, "macos")
+            self.assertIsNone(info_mac.download_url)
 
 
 if __name__ == "__main__":

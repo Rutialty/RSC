@@ -20,6 +20,7 @@ from .updater import (
     UpdateDownloadWorker,
     apply_downloaded_update,
     can_self_replace,
+    detect_platform,
 )
 from .widgets import ToggleSwitch
 
@@ -485,23 +486,20 @@ class SaveProfileDialog(QtWidgets.QDialog):
 
 
 class UpdateDialog(QtWidgets.QDialog):
-    """Shows update status, release notes, one-click download/install, and repo config."""
+    """Simple OS-aware Update Available & Download dialog locked to Rutialty/RSC."""
 
     def __init__(
         self,
-        current_repo: str,
         latest_release: Optional[ReleaseInfo],
-        on_repo_changed: Callable[[str], None],
         on_update_found: Callable[[ReleaseInfo], None],
         on_restart_required: Callable[[], None],
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"{__app_name__} Updates")
-        self.resize(500, 440)
-        self._repo = current_repo
+        self.resize(470, 390)
         self._release: Optional[ReleaseInfo] = latest_release
-        self._on_repo_changed = on_repo_changed
+        self._platform = detect_platform()
         self._on_update_found = on_update_found
         self._on_restart_required = on_restart_required
         self._check_worker: Optional[UpdateCheckWorker] = None
@@ -518,20 +516,27 @@ class UpdateDialog(QtWidgets.QDialog):
         tl.setContentsMargins(14, 12, 14, 12)
         tl.setSpacing(4)
 
-        tk = QtWidgets.QLabel("SOFTWARE UPDATE")
+        head_row = QtWidgets.QHBoxLayout()
+        tk = QtWidgets.QLabel("RSC UPDATE")
         tk.setProperty("kicker", True)
+        head_row.addWidget(tk, 1)
+
+        os_badge = QtWidgets.QLabel(self._platform.os_label)
+        os_badge.setProperty("badge", "accent")
+        head_row.addWidget(os_badge)
+        tl.addLayout(head_row)
+
         self.status_title = QtWidgets.QLabel(f"Installed Version: v{__version__}")
         self.status_title.setStyleSheet("font-size: 15px; font-weight: 800;")
         self.status_sub = QtWidgets.QLabel("")
         self.status_sub.setProperty("muted", True)
         self.status_sub.setWordWrap(True)
-        tl.addWidget(tk)
         tl.addWidget(self.status_title)
         tl.addWidget(self.status_sub)
         lay.addWidget(top_card)
 
         # Release Notes
-        notes_lbl = QtWidgets.QLabel("RELEASE NOTES")
+        notes_lbl = QtWidgets.QLabel("WHAT'S NEW")
         notes_lbl.setProperty("kicker", True)
         lay.addWidget(notes_lbl)
 
@@ -547,26 +552,16 @@ class UpdateDialog(QtWidgets.QDialog):
         self.progress_bar.setVisible(False)
         lay.addWidget(self.progress_bar)
 
-        # GitHub Repo Configuration Row
-        repo_row = QtWidgets.QHBoxLayout()
-        repo_row.setSpacing(8)
-        repo_lbl = QtWidgets.QLabel("GitHub Repo:")
-        repo_lbl.setProperty("muted", True)
-        self.repo_edit = QtWidgets.QLineEdit(current_repo)
-        self.repo_edit.setPlaceholderText("owner/repo (e.g. Rutialty/RSC)")
-        self.check_btn = QtWidgets.QPushButton("Check Now")
-        self.check_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-        self.check_btn.clicked.connect(self._start_check)
-        repo_row.addWidget(repo_lbl)
-        repo_row.addWidget(self.repo_edit, 1)
-        repo_row.addWidget(self.check_btn)
-        lay.addLayout(repo_row)
-
-        # Action Buttons
+        # Simple Action Buttons
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(8)
 
-        self.open_url_btn = QtWidgets.QPushButton("Open Release Page")
+        self.check_btn = QtWidgets.QPushButton("Check Again")
+        self.check_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.check_btn.clicked.connect(self._start_check)
+        btn_row.addWidget(self.check_btn)
+
+        self.open_url_btn = QtWidgets.QPushButton("Release Page")
         self.open_url_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.open_url_btn.clicked.connect(self._open_release_page)
         self.open_url_btn.setVisible(False)
@@ -578,7 +573,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self.close_btn.clicked.connect(self.reject)
         btn_row.addWidget(self.close_btn)
 
-        self.install_btn = QtWidgets.QPushButton("Download && Install Update")
+        self.install_btn = QtWidgets.QPushButton("Download Update")
         self.install_btn.setProperty("primary", True)
         self.install_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.install_btn.clicked.connect(self._start_download)
@@ -595,30 +590,34 @@ class UpdateDialog(QtWidgets.QDialog):
         self._release = info
         self.status_title.setText(f"Update Available: v{info.version}")
         size_mb = f" ({info.asset_size / (1024 * 1024):.1f} MB)" if info.asset_size > 0 else ""
-        self.status_sub.setText(
-            f"Current: v{__version__}  →  Latest: {info.tag_name}{size_mb}"
-        )
-        self.notes_view.setPlainText(info.notes)
-        self.open_url_btn.setVisible(True)
-        self.install_btn.setVisible(bool(info.download_url))
-        if can_self_replace():
-            self.install_btn.setText("Download && Install Update")
+        if info.download_url and info.asset_name:
+            self.status_sub.setText(
+                f"v{__version__} → {info.tag_name} · Ready for {info.platform_info.os_label}: {info.asset_name}{size_mb}"
+            )
+            self.install_btn.setVisible(True)
+            self.open_url_btn.setVisible(False)
+            self.install_btn.setText(
+                f"Download && Install ({info.asset_name})"
+                if can_self_replace()
+                else f"Download ({info.asset_name})"
+            )
         else:
-            self.install_btn.setText("Download Update")
+            self.status_sub.setText(
+                f"v{__version__} → {info.tag_name} · No direct binary for {info.platform_info.os_label}."
+            )
+            self.install_btn.setVisible(False)
+            self.open_url_btn.setVisible(True)
+        self.notes_view.setPlainText(info.notes)
 
     def _start_check(self) -> None:
-        repo = self.repo_edit.text().strip()
-        if repo != self._repo:
-            self._repo = repo
-            self._on_repo_changed(repo)
-
         self.check_btn.setEnabled(False)
         self.install_btn.setVisible(False)
+        self.open_url_btn.setVisible(False)
         self.status_title.setText("Checking for updates…")
-        self.status_sub.setText(f"Querying GitHub Releases for {repo}…")
+        self.status_sub.setText(f"Checking latest RSC build for {self._platform.os_label}…")
         self.notes_view.setPlainText("")
 
-        self._check_worker = UpdateCheckWorker(repo, self)
+        self._check_worker = UpdateCheckWorker(self)
         self._check_worker.update_found.connect(self._on_found)
         self._check_worker.up_to_date.connect(self._on_up_to_date)
         self._check_worker.check_failed.connect(self._on_failed)
@@ -633,22 +632,19 @@ class UpdateDialog(QtWidgets.QDialog):
         self.check_btn.setEnabled(True)
         self._release = info
         self.status_title.setText(f"RSC v{__version__} is up to date")
-        self.status_sub.setText(f"Latest published release: {info.tag_name}")
+        pkg = f" · {info.asset_name}" if info.asset_name else ""
+        self.status_sub.setText(f"Latest version: {info.tag_name} ({info.platform_info.os_label}{pkg})")
         self.notes_view.setPlainText(info.notes)
-        self.open_url_btn.setVisible(True)
         self.install_btn.setVisible(False)
+        self.open_url_btn.setVisible(False)
 
     def _on_failed(self, msg: str) -> None:
         self.check_btn.setEnabled(True)
         self.status_title.setText(f"Installed Version: v{__version__}")
         self.status_sub.setText(msg)
-        self.notes_view.setPlainText(
-            "Tip: Push this repository to GitHub and create a release tag (e.g. v1.2.1).\n"
-            "The included .github/workflows/build.yml automatically compiles RSC.exe and publishes\n"
-            "the release so every installed copy detects updates automatically."
-        )
-        self.open_url_btn.setVisible(False)
+        self.notes_view.setPlainText("Check your internet connection and click 'Check Again'.")
         self.install_btn.setVisible(False)
+        self.open_url_btn.setVisible(False)
 
     def _open_release_page(self) -> None:
         if self._release and self._release.release_url:
@@ -657,7 +653,9 @@ class UpdateDialog(QtWidgets.QDialog):
     def _start_download(self) -> None:
         if not self._release or not self._release.download_url:
             return
-        asset_name = self._release.asset_name or "RSC.exe"
+        asset_name = self._release.asset_name or (
+            "RSC.exe" if self._platform.os_key == "windows" else "rsc"
+        )
         if can_self_replace():
             import sys as _sys
 
@@ -669,7 +667,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self.check_btn.setEnabled(False)
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
-        self.status_sub.setText(f"Downloading {asset_name}…")
+        self.status_sub.setText(f"Downloading {asset_name} for {self._platform.os_label}…")
 
         self._dl_worker = UpdateDownloadWorker(
             self._release.download_url,
@@ -685,7 +683,7 @@ class UpdateDialog(QtWidgets.QDialog):
     def _on_download_complete(self, path_str: str) -> None:
         dl_path = Path(path_str)
         if can_self_replace():
-            self.status_sub.setText("Applying update and restarting RSC…")
+            self.status_sub.setText("Installing update and restarting RSC…")
             if apply_downloaded_update(dl_path):
                 self.accept()
                 self._on_restart_required()
@@ -693,7 +691,7 @@ class UpdateDialog(QtWidgets.QDialog):
         self.install_btn.setEnabled(True)
         self.check_btn.setEnabled(True)
         self.status_title.setText("Download Complete")
-        self.status_sub.setText(f"Saved update to: {dl_path}")
+        self.status_sub.setText(f"Saved {dl_path.name} to: {dl_path.parent}")
         QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(dl_path.parent)))
 
     def _on_download_failed(self, msg: str) -> None:
