@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RSC
+GenericName=Rutial Sensitivity Calculator
+Comment=Convert mouse sensitivity, DPI, and FOV across PC games
+Exec=@EXEC_PATH@
+Icon=io.github.rutial.RSC
+Terminal=false
+Categories=Game;Utility;
+Keywords=rsc;rutial;sensitivity;fov;dpi;fps;aim;mouse;cm360;valorant;cs2;apex;overwatch;
+StartupWMClass=io.github.rutial.RSC

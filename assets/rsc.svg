@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#171512"/>
+      <stop offset="100%" stop-color="#070709"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="50%" stop-color="#f5c451"/>
+      <stop offset="100%" stop-color="#c98e1a"/>
+    </linearGradient>
+    <linearGradient id="cone" x1="0.5" y1="1" x2="0.5" y2="0">
+      <stop offset="0%" stop-color="#f5c451" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#c98e1a" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Pitch Black Emblem -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="#3d3320" stroke-width="2.5"/>
+
+  <!-- Subtle Gold FOV Cone -->
+  <path d="M 64 96 L 22 24 A 80 80 0 0 1 106 24 Z" fill="url(#cone)"/>
+
+  <!-- Gold Corner Reticle Brackets -->
+  <g fill="none" stroke="url(#gold)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 24 42 L 24 24 L 42 24"/>
+    <path d="M 86 24 L 104 24 L 104 42"/>
+    <path d="M 24 86 L 24 104 L 42 104"/>
+    <path d="M 86 104 L 104 104 L 104 86"/>
+  </g>
+
+  <!-- Hairlines -->
+  <g stroke="#4a402b" stroke-width="2.5" stroke-linecap="round">
+    <line x1="64" y1="18" x2="64" y2="34"/>
+    <line x1="64" y1="94" x2="64" y2="110"/>
+    <line x1="18" y1="64" x2="30" y2="64"/>
+    <line x1="98" y1="64" x2="110" y2="64"/>
+  </g>
+
+  <!-- Crisp Ivory RSC Monogram -->
+  <text x="64" y="75" text-anchor="middle"
+        font-family="DejaVu Sans, Segoe UI, Arial, sans-serif"
+        font-weight="900" font-size="34" letter-spacing="1.5"
+        fill="#faf6ed">RSC</text>
+
+  <!-- Gold Underline Bar -->
+  <rect x="38" y="86" width="52" height="4.5" rx="2.25" fill="url(#gold)"/>
+</svg>
