@@ -270,10 +270,14 @@ class RSCWindow(QtWidgets.QMainWindow):
         dlg = UpdateDialog(
             latest_release=self._available_release,
             on_update_found=self._on_update_available,
-            on_restart_required=self.close,
+            on_restart_required=self._quit_for_update,
             parent=self,
         )
         dlg.exec()
+
+    def _quit_for_update(self) -> None:
+        self.close()
+        QtCore.QTimer.singleShot(0, self._app.quit)
 
     # --- Shared Helpers ---
     def show_toast(self, message: str) -> None:
@@ -325,6 +329,9 @@ class RSCWindow(QtWidgets.QMainWindow):
 
     # --- Save State on Exit ---
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        if self._bg_update_worker is not None and self._bg_update_worker.isRunning():
+            self._bg_update_worker.quit()
+            self._bg_update_worker.wait(1500)
         state = self.convert_view.export_state()
         state["theme"] = self._theme_modes[self._theme_idx][0]
         self.storage.save_state(state)

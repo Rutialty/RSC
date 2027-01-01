@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -43,10 +44,29 @@ class ReleaseInfo:
     asset_size: int = 0
 
 
+def _detect_arch() -> str:
+    """Detect CPU arch without invoking Windows WMI/COM (_wmi.pyd)."""
+    if sys.platform == "win32":
+        raw = (
+            os.environ.get("PROCESSOR_ARCHITEW6432")
+            or os.environ.get("PROCESSOR_ARCHITECTURE")
+            or ""
+        ).lower()
+    else:
+        raw = (platform.machine() or "").lower()
+
+    if raw in ("amd64", "x86_64"):
+        return "x64"
+    if raw in ("arm64", "aarch64"):
+        return "arm64"
+    if raw:
+        return raw
+    return "x64" if struct.calcsize("P") == 8 else "x86"
+
+
 def detect_platform() -> PlatformInfo:
     """Detect the current OS and architecture so RSC downloads the right binary."""
-    machine = (platform.machine() or "").lower()
-    arch = "x64" if machine in ("amd64", "x86_64") else (machine or "64-bit")
+    arch = _detect_arch()
 
     if sys.platform == "win32":
         return PlatformInfo(
@@ -74,7 +94,7 @@ def detect_platform() -> PlatformInfo:
 
 
 def parse_version(raw: str) -> tuple[int, ...]:
-    """Parse a version tag like 'v1.2.2' into an integer tuple."""
+    """Parse a version tag like 'v1.2.3' into an integer tuple."""
     cleaned = raw.strip().lstrip("vV")
     nums = [int(n) for n in re.findall(r"\d+", cleaned.split("-")[0])]
     return tuple(nums) if nums else (0,)
@@ -161,38 +181,103 @@ def can_self_replace() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def clean_subprocess_env() -> dict[str, str]:
+    """Return a copy of os.environ stripped of PyInstaller onefile variables.
+
+    Prevents a relaunched PyInstaller --onefile executable from trying to load
+    python312.dll out of the exiting process's deleted _MEIxxxxx temp folder.
+    """
+    meipass = getattr(sys, "_MEIPASS", None)
+    clean: dict[str, str] = {}
+    for key, val in os.environ.items():
+        upper = key.upper()
+        if (
+            upper.startswith("_PYI_")
+            or upper.startswith("_MEIPASS")
+            or upper in ("PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY")
+        ):
+            continue
+        if upper == "PATH" and meipass:
+            meipass_norm = os.path.normcase(os.path.normpath(str(meipass)))
+            parts = [
+                p
+                for p in val.split(os.pathsep)
+                if p and os.path.normcase(os.path.normpath(p)) != meipass_norm
+            ]
+            clean[key] = os.pathsep.join(parts)
+        else:
+            clean[key] = val
+    return clean
+
+
 def apply_downloaded_update(downloaded_file: Path) -> bool:
     """Replace the running frozen executable with `downloaded_file` and relaunch."""
     if not can_self_replace():
         return False
 
     current_exe = Path(sys.executable).resolve()
+    env = clean_subprocess_env()
+
     if sys.platform == "win32":
         pid = os.getpid()
+        ppid = os.getppid()
         bat_path = Path(tempfile.gettempdir()) / f"rsc_update_{pid}.bat"
+        # Wait until both Python child (pid) and PyInstaller bootloader parent (ppid)
+        # have exited and deleted _MEI*, using ping (works without console stdin).
         bat_content = (
             "@echo off\r\n"
-            "timeout /t 2 /nobreak >nul\r\n"
-            f'move /Y "{downloaded_file}" "{current_exe}" >nul\r\n'
+            "setlocal\r\n"
+            'set "_MEIPASS2="\r\n'
+            'set "_PYI_APPLICATION_HOME_DIR="\r\n'
+            'set "_PYI_ARCHIVE_FILE="\r\n'
+            'set "_PYI_PARENT_PROCESS_LEVEL="\r\n'
+            'set "_PYI_SPLASH_IPC="\r\n'
+            "set /a TRIES=0\r\n"
+            ":WAIT_PROCS\r\n"
+            "set /a TRIES+=1\r\n"
+            "if %TRIES% GTR 30 goto DO_MOVE\r\n"
+            f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul && (ping -n 2 127.0.0.1 >nul & goto WAIT_PROCS)\r\n'
+            f'tasklist /FI "PID eq {ppid}" 2>nul | find "{ppid}" >nul && (ping -n 2 127.0.0.1 >nul & goto WAIT_PROCS)\r\n'
+            "ping -n 2 127.0.0.1 >nul\r\n"
+            ":DO_MOVE\r\n"
+            "set /a MTRIES=0\r\n"
+            ":MOVE_RETRY\r\n"
+            "set /a MTRIES+=1\r\n"
+            f'move /Y "{downloaded_file}" "{current_exe}" >nul 2>&1\r\n'
             "if errorlevel 1 (\r\n"
-            "  timeout /t 2 /nobreak >nul\r\n"
-            f'  move /Y "{downloaded_file}" "{current_exe}" >nul\r\n'
+            "  if %MTRIES% LSS 15 (ping -n 2 127.0.0.1 >nul & goto MOVE_RETRY)\r\n"
             ")\r\n"
-            f'start "" "{current_exe}"\r\n'
-            'del "%~f0"\r\n'
+            f'explorer.exe "{current_exe}"\r\n'
+            'del "%~f0" >nul 2>&1\r\n'
         )
         bat_path.write_text(bat_content, encoding="utf-8")
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        flags = (
+            getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
         subprocess.Popen(
-            ["cmd", "/c", str(bat_path)],
-            creationflags=creationflags,
+            ["cmd.exe", "/c", str(bat_path)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=flags,
             close_fds=True,
         )
         return True
 
     os.chmod(downloaded_file, 0o755)
     os.replace(downloaded_file, current_exe)
-    subprocess.Popen([str(current_exe)], start_new_session=True)
+    subprocess.Popen(
+        [str(current_exe)],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        close_fds=True,
+    )
     return True
 
 

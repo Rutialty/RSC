@@ -699,3 +699,10 @@ class UpdateDialog(QtWidgets.QDialog):
         self.check_btn.setEnabled(True)
         self.progress_bar.setVisible(False)
         self.status_sub.setText(msg)
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        for worker in (self._check_worker, self._dl_worker):
+            if worker is not None and worker.isRunning():
+                worker.quit()
+                worker.wait(1500)
+        super().closeEvent(event)

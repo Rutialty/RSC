@@ -23,6 +23,7 @@ a = Analysis(
     excludes=[
         "tkinter",
         "unittest",
+        "_wmi",
         "PySide6.QtWebEngine",
         "PySide6.QtWebEngineCore",
         "PySide6.QtWebEngineWidgets",
@@ -42,6 +43,17 @@ a = Analysis(
     ],
     noarchive=False,
 )
+
+# On Windows 10/11, strip OS-specific Windows Server UCRT/api-ms-win-* DLLs so
+# the exe always uses the user's native System32 Universal CRT instead of a
+# mismatched CI runner copy next to python312.dll.
+if sys.platform == "win32":
+    a.binaries = [
+        entry
+        for entry in a.binaries
+        if not Path(entry[0]).name.lower().startswith("api-ms-win-")
+        and Path(entry[0]).name.lower() != "ucrtbase.dll"
+    ]
 
 pyz = PYZ(a.pure)
 

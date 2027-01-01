@@ -383,6 +383,31 @@ class TestUpdater(unittest.TestCase):
             self.assertEqual(info_mac.platform_info.os_key, "macos")
             self.assertIsNone(info_mac.download_url)
 
+    def test_clean_subprocess_env_strips_pyinstaller_vars(self) -> None:
+        from unittest import mock
+        from sens_calc import updater
+
+        fake_mei = "/tmp/_MEI99999"
+        fake_env = {
+            "PATH": f"{fake_mei}:/usr/bin",
+            "_MEIPASS2": fake_mei,
+            "_PYI_APPLICATION_HOME_DIR": fake_mei,
+            "_PYI_PARENT_PROCESS_LEVEL": "1",
+            "PYTHONHOME": fake_mei,
+            "KEEP_ME": "yes",
+        }
+        with (
+            mock.patch.dict(updater.os.environ, fake_env, clear=True),
+            mock.patch.object(updater.sys, "_MEIPASS", fake_mei, create=True),
+        ):
+            cleaned = updater.clean_subprocess_env()
+            self.assertEqual(cleaned.get("KEEP_ME"), "yes")
+            self.assertNotIn("_MEIPASS2", cleaned)
+            self.assertNotIn("_PYI_APPLICATION_HOME_DIR", cleaned)
+            self.assertNotIn("_PYI_PARENT_PROCESS_LEVEL", cleaned)
+            self.assertNotIn("PYTHONHOME", cleaned)
+            self.assertNotIn(fake_mei, cleaned["PATH"])
+
 
 if __name__ == "__main__":
     unittest.main()
