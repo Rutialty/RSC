@@ -70,6 +70,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "RSC ${{ github.ref_name }} (Pre-Alpha)"
           generate_release_notes: true
           files: |
             release-files/RSC-Windows-x64/RSC.exe

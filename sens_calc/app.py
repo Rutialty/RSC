@@ -7,7 +7,7 @@ import sys
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import __app_full_name__, __app_id__, __app_name__, __version__
+from . import __app_full_name__, __app_id__, __app_name__, __release_channel__, __version__
 from .dialogs import UpdateDialog
 from .games import BUILTIN_GAMES, get_all_games, get_game_map
 from .icons import make_icon
@@ -75,10 +75,10 @@ class RSCWindow(QtWidgets.QMainWindow):
         brand_text.setSpacing(0)
         short_lbl = QtWidgets.QLabel(__app_name__)
         short_lbl.setStyleSheet("font-size: 19px; font-weight: 900; letter-spacing: 1.2px;")
-        full_lbl = QtWidgets.QLabel("Rutial Sens Calc")
+        full_lbl = QtWidgets.QLabel(f"Rutial Sens Calc · {__release_channel__}")
         full_lbl.setProperty("muted", True)
-        full_lbl.setStyleSheet("font-size: 10.5px;")
-        full_lbl.setToolTip(__app_full_name__)
+        full_lbl.setStyleSheet("font-size: 10px;")
+        full_lbl.setToolTip(f"{__app_full_name__} ({__release_channel__})")
         brand_text.addWidget(short_lbl)
         brand_text.addWidget(full_lbl)
         brand_row.addLayout(brand_text, 1)
