@@ -384,12 +384,13 @@ class TestUpdater(unittest.TestCase):
             self.assertIsNone(info_mac.download_url)
 
     def test_clean_subprocess_env_strips_pyinstaller_vars(self) -> None:
+        import os
         from unittest import mock
         from sens_calc import updater
 
         fake_mei = "/tmp/_MEI99999"
         fake_env = {
-            "PATH": f"{fake_mei}:/usr/bin",
+            "PATH": os.pathsep.join([fake_mei, "/usr/bin"]),
             "_MEIPASS2": fake_mei,
             "_PYI_APPLICATION_HOME_DIR": fake_mei,
             "_PYI_PARENT_PROCESS_LEVEL": "1",
